@@ -3,3 +3,19 @@ title: "cma-week6"
 format: html
 ---
 
+```{r}
+library(readr)
+library(sf)
+library(dplyr)
+library(lubridate)
+library(ggplot2)
+library(terra)
+library(tmap)
+```
+
+```{r}
+wildschwein_BE <- read_delim("wildschwein_BE_2056.csv", delim = ",") |>
+  st_as_sf(coords = c("E", "N"), crs = 2056, remove = FALSE)
+wildschwein_BE
+```
+
