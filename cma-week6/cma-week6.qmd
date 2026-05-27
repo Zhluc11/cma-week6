@@ -19,3 +19,156 @@ wildschwein_BE <- read_delim("wildschwein_BE_2056.csv", delim = ",") |>
 wildschwein_BE
 ```
 
+## Task 1 — Import and explore vector data
+```{r}
+fanel <- read_sf("Feldaufnahmen_Fanel.gpkg")
+# View the dataset
+fanel
+# What information does it contain?
+names(fanel)
+head(fanel)
+summary(fanel)
+# What geometry type?
+st_geometry_type(fanel)
+# What are the data types of the columns?
+str(fanel)
+# What is the coordinate system?
+st_crs(fanel)
+# visualise
+#plot(fanel)tm_shape(fanel) + tm_polygons()
+```
+
+## Task 2 — Annotate trajectories with crop data
+
+```{r}
+names(wildschwein_BE)
+str(wildschwein_BE)
+
+#Make sure DatetimeUTC  is treated as date-time:
+wildschwein_BE <- wildschwein_BE |>
+  mutate(DatetimeUTC = ymd_hms(DatetimeUTC))
+
+# Filter may and june 
+wildschwein_may_june <- wildschwein_BE |>
+  filter(month(DatetimeUTC) %in% c(5, 6))
+wildschwein_may_june
+
+#Overlay wild boar points and Fanel polygons:
+ggplot() +
+  geom_sf(data = fanel) +
+  geom_sf(data = wildschwein_may_june, size = 0.5)
+#spatially join the crop data to the wild boar points:
+wildschwein_crop <- st_join(wildschwein_may_june, fanel)
+
+wildschwein_crop
+names(wildschwein_crop)
+#Now each wild boar location should have additional crop/field information from the polygon it falls into.
+
+```
+
+## Task 3 — Explore annotated trajectories
+
+```{r}
+names(wildschwein_crop)
+
+#add the hour of the day
+wildschwein_crop <- wildschwein_crop |>
+  mutate(hour = hour(DatetimeUTC))
+
+head(wildschwein_crop)
+
+#Count how many wild boar points are in each crop per hour
+crop_hour <- wildschwein_crop |>
+  st_drop_geometry() |>
+  filter(!is.na(Frucht)) |>
+  group_by(hour, Frucht) |>
+  summarise(n = n(), .groups = "drop")
+crop_hour
+
+#Convert counts into percentages
+crop_hour <- crop_hour |>
+  group_by(hour) |>
+  mutate(percent = n / sum(n) * 100)
+crop_hour
+
+#Plot the percentage of crop visits per hour
+ggplot(crop_hour, aes(x = hour, y = percent, fill = Frucht)) +
+  geom_col() +
+  labs(
+    title = "Percentage of wild boar locations by crop and hour",
+    x = "Hour of day",
+    y = "Percentage of samples",
+    fill = "Crop"
+  )
+#keep only the most common crops
+top_crops <- wildschwein_crop |>
+  st_drop_geometry() |>
+  filter(!is.na(Frucht)) |>
+  count(Frucht, sort = TRUE) |>
+  slice_head(n = 5) |>
+  pull(Frucht)
+top_crops
+
+#Filter the dataset to only those crops
+crop_hour_top <- crop_hour |>
+  filter(Frucht %in% top_crops)
+
+#plot 
+ggplot(crop_hour_top, aes(x = hour, y = percent, fill = Frucht)) +
+  geom_col() +
+  labs(
+    title = "Most common crop visits by hour",
+    x = "Hour of day",
+    y = "Percentage of samples",
+    fill = "Crop"
+  )
+
+
+
+```
+
+## Task 4 — Import and visualize raster data
+
+```{r}
+veg_height <- rast("vegetationshoehe_LFI.tif")
+
+plot(veg_height)
+
+
+tm_shape(veg_height) +
+  tm_raster(title = "Vegetation height")
+
+```
+
+## Task 5 — Annotate trajectories with raster data
+```{r}
+wildschwein_vect <- vect(wildschwein_BE)
+#Extract vegetation height values at each wild boar location:
+veg_values <- terra::extract(veg_height, wildschwein_vect)
+
+#Add the extracted raster value back to your wild boar data:
+wildschwein_veg <- wildschwein_BE |>
+  mutate(vegetationshoehe_LFI = veg_values[[2]])
+
+#vegetation height by hour
+wildschwein_veg <- wildschwein_veg |>
+  mutate(hour = hour(DatetimeUTC))
+
+ggplot(wildschwein_veg, aes(x = hour, y = vegetationshoehe_LFI)) +
+  geom_boxplot(aes(group = hour)) +
+  labs(
+    x = "Hour of day",
+    y = "Vegetation height",
+    title = "Vegetation height used by wild boar by hour"
+  )
+
+#by individual wildboar
+ggplot(wildschwein_veg, aes(x = TierID, y = vegetationshoehe_LFI)) +
+  geom_boxplot() +
+  labs(
+    x = "Wild boar ID",
+    y = "Vegetation height",
+    title = "Vegetation height used by each wild boar"
+  )
+```
+
